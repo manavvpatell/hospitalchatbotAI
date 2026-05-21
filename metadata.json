@@ -1,0 +1,6 @@
+{
+  "name": "Hospital Chatbot & Appointments",
+  "description": "An AI-powered chatbot for booking hospital services and appointments, combined with an interactive hospital dashboard, patient logs, mock email alerts, and a simulated test payment integration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

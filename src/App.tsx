@@ -54,6 +54,7 @@ export default function App() {
   // Form Booking State
   const [patientName, setPatientName] = useState<string>("");
   const [patientPhone, setPatientPhone] = useState<string>("");
+  const [patientEmail, setPatientEmail] = useState<string>("");
   const [selectedServiceId, setSelectedServiceId] = useState<string>("");
   const [selectedDate, setSelectedDate] = useState<string>("2026-05-22");
   const [selectedTime, setSelectedTime] = useState<string>("");
@@ -189,6 +190,7 @@ export default function App() {
         selectedServiceId: selectedServiceId || firstService.id,
         patientName: patientName || "",
         patientPhone: patientPhone || "",
+        patientEmail: patientEmail || "",
         date: selectedDate || "2026-05-22",
         time: selectedTime || (firstService.availableSlots ? firstService.availableSlots[0] : "09:00 AM")
       }
@@ -201,7 +203,14 @@ export default function App() {
     const msg = chatHistory.find(m => m.id === messageId);
     if (!msg || !msg.bookingWidget) return;
 
-    const { selectedServiceId: wServiceId, patientName: wPatientName, patientPhone: wPatientPhone, date: wDate, time: wTime } = msg.bookingWidget;
+    const { 
+      selectedServiceId: wServiceId, 
+      patientName: wPatientName, 
+      patientPhone: wPatientPhone, 
+      patientEmail: wPatientEmail, 
+      date: wDate, 
+      time: wTime 
+    } = msg.bookingWidget;
 
     if (!wPatientName || !wPatientName.trim()) {
       alert("Please provide the Patient Full Name in the chatbot form.");
@@ -227,6 +236,7 @@ export default function App() {
         body: JSON.stringify({
           patientName: wPatientName.trim(),
           patientPhone: wPatientPhone.trim(),
+          patientEmail: wPatientEmail ? wPatientEmail.trim() : "",
           serviceId: wServiceId,
           date: wDate || "2026-05-22",
           time: wTime,
@@ -235,7 +245,8 @@ export default function App() {
       });
 
       if (!response.ok) {
-        throw new Error("Unable to save patient booking record.");
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(errData.error || "Unable to save patient booking record.");
       }
 
       const activeBookingData = await response.json();
@@ -247,6 +258,7 @@ export default function App() {
         bookingId: activeBookingData.id,
         patientName: wPatientName.trim(),
         patientPhone: wPatientPhone.trim(),
+        patientEmail: wPatientEmail ? wPatientEmail.trim() : "",
         date: wDate || "2026-05-22",
         time: wTime
       });
@@ -254,6 +266,7 @@ export default function App() {
       // Synchronize with right desk panel forms
       setPatientName(wPatientName.trim());
       setPatientPhone(wPatientPhone.trim());
+      setPatientEmail(wPatientEmail ? wPatientEmail.trim() : "");
       setSelectedServiceId(wServiceId);
       setSelectedDate(wDate || "2026-05-22");
       setSelectedTime(wTime);
@@ -372,6 +385,7 @@ export default function App() {
             selectedServiceId: selectedServiceId || (services[0]?.id || "serv-gen-med"),
             patientName: patientName || "",
             patientPhone: patientPhone || "",
+            patientEmail: patientEmail || "",
             date: selectedDate || "2026-05-22",
             time: selectedTime || (services[0]?.availableSlots ? services[0].availableSlots[0] : "09:00 AM")
           }
@@ -446,6 +460,7 @@ export default function App() {
         body: JSON.stringify({
           patientName: patientName.trim(),
           patientPhone: patientPhone.trim(),
+          patientEmail: patientEmail ? patientEmail.trim() : "",
           serviceId: selectedServiceId,
           date: selectedDate,
           time: selectedTime,
@@ -454,7 +469,8 @@ export default function App() {
       });
 
       if (!response.ok) {
-        throw new Error("Hospital record insert failed.");
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(errData.error || "Hospital record insert failed.");
       }
 
       const activeBookingData = await response.json();
@@ -534,10 +550,11 @@ export default function App() {
       fetchInitialData();
 
       // Feed verification announcement inside chatbot
+      const resolvedEmail = activeBooking.patientEmail || `${activeBooking.patientName.toLowerCase().replace(/\s+/g, ".")}@example.com`;
       const chatConfirmMessage: ChatMessage = {
         id: `bot-booking-success-${Date.now()}`,
         role: "model",
-        text: `🎉 Thank you, ${activeBooking.patientName}! Your appointment for **${activeBooking.service}** with **${activeBooking.doctor}** has been successfully booked.\n\n📅 Date: ${activeBooking.date} at ${activeBooking.time}\n💳 Payment: Checked with Razorpay test server (ID: ${paymentId}).\n📧 A test booking receipt and hospital route code has been safely emailed to: ${activeBooking.patientName.toLowerCase().replace(/\s+/g, ".")}@example.com`,
+        text: `🎉 Thank you, ${activeBooking.patientName}! Your appointment for **${activeBooking.service}** with **${activeBooking.doctor}** has been successfully booked.\n\n📅 Date: ${activeBooking.date} at ${activeBooking.time}\n💳 Payment: Checked with Razorpay test server (ID: ${paymentId}).\n📧 A test booking receipt and hospital route code was sent to: **${resolvedEmail}**`,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       };
       setChatHistory(prev => [...prev, chatConfirmMessage]);
@@ -553,6 +570,7 @@ export default function App() {
   const handleResetForm = () => {
     setPatientName("");
     setPatientPhone("");
+    setPatientEmail("");
     setBookingProgress('idle');
     setActiveBooking(null);
     setIsRazorpayOpen(false);
@@ -804,7 +822,7 @@ export default function App() {
                             </div>
 
                             <div className="space-y-1">
-                              <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest">Patient Name</label>
+                              <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest">Patient Name *</label>
                               <input
                                 type="text"
                                 value={msg.bookingWidget.patientName || ""}
@@ -815,13 +833,27 @@ export default function App() {
                             </div>
 
                             <div className="space-y-1">
-                              <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest">Patient Mobile Number</label>
+                              <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest">Patient Mobile Number *</label>
                               <input
                                 type="tel"
                                 value={msg.bookingWidget.patientPhone || ""}
                                 placeholder="+1 (555) 000-0000"
                                 onChange={(e) => updateWidgetState(msg.id, { patientPhone: e.target.value })}
                                 className="w-full bg-slate-850 border border-slate-700 text-white rounded-lg p-2.5 text-xs focus:outline-hidden font-mono placeholder:text-slate-500"
+                              />
+                            </div>
+
+                            <div className="space-y-1">
+                              <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center justify-between">
+                                <span>Patient Email</span>
+                                <span className="text-[9px] text-slate-500 lowercase font-normal italic">optional</span>
+                              </label>
+                              <input
+                                type="email"
+                                value={msg.bookingWidget.patientEmail || ""}
+                                placeholder="patient@example.com"
+                                onChange={(e) => updateWidgetState(msg.id, { patientEmail: e.target.value })}
+                                className="w-full bg-slate-850 border border-slate-700 text-white rounded-lg p-2.5 text-xs focus:outline-hidden placeholder:text-slate-500"
                               />
                             </div>
 
@@ -916,7 +948,7 @@ export default function App() {
                               <p><span className="text-slate-500 font-bold uppercase text-[9px] tracking-wider block mt-1.5">Verified Razorpay Reference</span> <strong className="text-slate-100 font-mono text-[10px]">{bookings.find(b => b.id === msg.bookingWidget?.bookingId)?.paymentId || "pay_rzp_live"}</strong></p>
                             </div>
                             <p className="text-[9.5px] text-emerald-400/90 bg-emerald-950/60 p-2 rounded-lg leading-normal">
-                              📧 A clinical confirmation receipt detailing metropolis directions and secure invoice summaries was delivered to: <strong>{(msg.bookingWidget.patientName || "").toLowerCase().replace(/\s+/g, ".")}@example.com</strong>
+                              📧 A clinical confirmation receipt detailing metropolis directions and secure invoice summaries was delivered to: <strong>{msg.bookingWidget.patientEmail || `${(msg.bookingWidget.patientName || "").toLowerCase().replace(/\s+/g, ".")}@example.com`}</strong>
                             </p>
                           </div>
                         )}
@@ -1154,7 +1186,7 @@ export default function App() {
 
                   {/* Item: Phone */}
                   <div className="space-y-1">
-                    <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider">Contact Mobile Number</label>
+                    <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider">Contact Mobile Number *</label>
                     <div className="relative">
                       <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
                         <Phone className="w-4 h-4" />
@@ -1166,6 +1198,27 @@ export default function App() {
                         value={patientPhone}
                         onChange={(e) => setPatientPhone(e.target.value)}
                         placeholder="+1 (555) 762-0940"
+                        className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-hidden focus:ring-1 focus:ring-teal-500"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Item: Email */}
+                  <div className="space-y-1">
+                    <div className="flex justify-between items-center animate-fade-in">
+                      <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider">Patient Email Address</label>
+                      <span className="text-[10px] text-slate-400 font-medium tracking-normal lowercase bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200">optional</span>
+                    </div>
+                    <div className="relative">
+                      <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                        <Mail className="w-4 h-4" />
+                      </div>
+                      <input
+                        id="form-patient-email"
+                        type="email"
+                        value={patientEmail}
+                        onChange={(e) => setPatientEmail(e.target.value)}
+                        placeholder="john.doe@example.com"
                         className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-hidden focus:ring-1 focus:ring-teal-500"
                       />
                     </div>

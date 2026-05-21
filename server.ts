@@ -3,6 +3,7 @@ import path from "path";
 import dotenv from "dotenv";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
+import nodemailer from "nodemailer";
 import { Booking, HospitalService, EmailLog } from "./src/types";
 
 // Load environment variables
@@ -178,7 +179,7 @@ app.get("/api/bookings", (req, res) => {
 
 // Endpoint: create a booking
 app.post("/api/bookings", (req, res) => {
-  const { patientName, patientPhone, serviceId, date, time, cameFromChatbot } = req.body;
+  const { patientName, patientPhone, patientEmail, serviceId, date, time, cameFromChatbot } = req.body;
 
   if (!patientName || !patientPhone || !serviceId || !date || !time) {
     return res.status(400).json({ error: "Missing required booking details." });
@@ -189,10 +190,25 @@ app.post("/api/bookings", (req, res) => {
     return res.status(404).json({ error: "Selected service department was not found." });
   }
 
+  // Prevent double booking for the same doctor at the same time and date
+  const isSlotTaken = bookingsList.some(b => 
+    b.doctor === selectedService.doctor && 
+    b.date === date && 
+    b.time === time && 
+    b.paymentStatus !== "failed"
+  );
+  
+  if (isSlotTaken) {
+    return res.status(409).json({ 
+      error: `Dr. ${selectedService.doctor} is already booked on ${date} at ${time}. Please select another date/time slot.` 
+    });
+  }
+
   const newBooking: Booking = {
     id: `bk-${Math.floor(100000 + Math.random() * 900000)}`,
     patientName,
     patientPhone,
+    patientEmail: patientEmail || undefined,
     service: selectedService.name,
     doctor: selectedService.doctor,
     date,
@@ -207,8 +223,67 @@ app.post("/api/bookings", (req, res) => {
   res.status(201).json(newBooking);
 });
 
+// Helper: Send a real email if SMTP settings are configured in environment variables
+interface SmtpResult {
+  success: boolean;
+  error?: string;
+}
+
+async function sendRealEmail(toEmail: string, subject: string, body: string): Promise<SmtpResult> {
+  const host = process.env.SMTP_HOST;
+  const portStr = process.env.SMTP_PORT;
+  const user = process.env.SMTP_USER;
+  const pass = process.env.SMTP_PASS;
+  const fromName = process.env.SMTP_FROM_NAME || "Hope Crest Hospital";
+  const fromEmail = process.env.SMTP_FROM_EMAIL || "appointments@hopecresthospital.org";
+
+  if (!host || !user || !pass) {
+    return {
+      success: false,
+      error: "SMTP environment settings are blank. Configure SMTP_HOST, SMTP_USER, and SMTP_PASS variables via the Settings secret panel."
+    };
+  }
+
+  const port = portStr ? parseInt(portStr, 10) : 587;
+
+  try {
+    const transporter = nodemailer.createTransport({
+      host,
+      port,
+      secure: port === 465,
+      auth: {
+        user,
+        pass,
+      },
+      tls: {
+        rejectUnauthorized: false
+      }
+    });
+
+    await transporter.sendMail({
+      from: `"${fromName}" <${fromEmail}>`,
+      to: toEmail,
+      subject: subject,
+      text: body,
+      html: body.split("\n").map(line => {
+        if (line.startsWith("---") && line.endsWith("---")) {
+          return `<h4 style="margin: 14px 0 6px 0; color: #0d9488; font-family: sans-serif; text-transform: uppercase; font-size: 11px; letter-spacing: 0.05em;">${line.replace(/---/g, '').trim()}</h4>`;
+        }
+        return `<p style="margin: 4px 0; font-family: sans-serif; font-size: 13px; color: #334155; line-height: 1.5;">${line}</p>`;
+      }).join(""),
+    });
+
+    console.log(`[SMTP SUCCESS] Real email dispatched successfully to ${toEmail}`);
+    return { success: true };
+  } catch (err: any) {
+    const errText = err.message || "Unknown SMTP compilation error.";
+    console.error(`[SMTP FAILURE] Could not send email to ${toEmail}:`, errText);
+    return { success: false, error: errText };
+  }
+}
+
 // Endpoint: pay for a booking (razorpay success callback simulation)
-app.post("/api/bookings/:id/pay", (req, res) => {
+app.post("/api/bookings/:id/pay", async (req, res) => {
   const { id } = req.params;
   const { paymentId, paymentStatus } = req.body;
 
@@ -220,18 +295,23 @@ app.post("/api/bookings/:id/pay", (req, res) => {
   booking.paymentStatus = paymentStatus || "completed";
   booking.paymentId = paymentId || `pay_rzp_mock_${Math.random().toString(36).substring(2, 9)}`;
 
-  // Generate a mock confirmation email
-  const patientEmail = `${booking.patientName.toLowerCase().replace(/\s+/g, ".")}@example.com`;
-  const emailContent = `Dear ${booking.patientName},\n\nYour appointment booking at ${HOSPITAL_INFO.name} has been confirmed successfully!\n\n--- APPOINTMENT DETAILS ---\nService: ${booking.service}\nDoctor: ${booking.doctor}\nDate: ${booking.date}\nTime: ${booking.time}\n\n--- PATIENT INFORMATION ---\nName: ${booking.patientName}\nPhone: ${booking.patientPhone}\n\n--- PAYMENT INFORMATION ---\nAmount Paid: $${booking.price}\nStatus: PAID (Razorpay ID: ${booking.paymentId})\n\n--- HOSPITAL LOCATION ---\nAddress: ${HOSPITAL_INFO.address}\nPhone: ${HOSPITAL_INFO.phone}\n\nThank you for choosing Hope Crest Hospital. Please arrive 15 minutes prior to your scheduled slot with a valid government ID.\n\nBest regards,\nAppointment Registry Desk\n${HOSPITAL_INFO.name}`;
+  // Generate a mock confirmation email content
+  const targetEmail = booking.patientEmail || `${booking.patientName.toLowerCase().replace(/\s+/g, ".")}@example.com`;
+  const emailContent = `Dear ${booking.patientName},\n\nYour appointment booking at ${HOSPITAL_INFO.name} has been confirmed successfully!\n\n--- Appointment Details ---\nService Department: ${booking.service}\nSpecialist Doctor: ${booking.doctor}\nScheduled Date: ${booking.date}\nScheduled Time Slot: ${booking.time}\n\n--- Patient Information ---\nFull Name: ${booking.patientName}\nMobile Contact: ${booking.patientPhone}\nEmail Contact: ${targetEmail}\n\n--- Payment Information ---\nTotal Amount Settled: $${booking.price}.00\nAuthorizing Reference: ${booking.paymentId}\nStatus: PAID SUCCESSFULLY\n\n--- Hospital Location ---\nAddress: ${HOSPITAL_INFO.address}\nDistrict Desk: ${HOSPITAL_INFO.phone}\n\nThank you for trusting Hope Crest Hospital with your family healthcare. Please arrive 15 minutes prior to your scheduled slot with a valid government ID or medical prescription history.\n\nBest regards,\nAppointment Registry Desk\n${HOSPITAL_INFO.name}`;
+
+  // Execute real-time trigger to Gmail inbox if configured
+  const smtpResult = await sendRealEmail(targetEmail, `${HOSPITAL_INFO.name} Appointment Confirmed - ${booking.patientName}`, emailContent);
 
   const newEmail: EmailLog = {
     id: `em-${Math.floor(100000 + Math.random() * 900000)}`,
-    toEmail: patientEmail,
+    toEmail: targetEmail,
     subject: `${HOSPITAL_INFO.name} Appointment Confirmation - ${booking.patientName}`,
     body: emailContent,
     sentAt: new Date().toISOString(),
     bookingId: booking.id,
-    patientName: booking.patientName
+    patientName: booking.patientName,
+    realSmtpSent: smtpResult.success,
+    smtpError: smtpResult.error
   };
 
   emailLogsList.push(newEmail);

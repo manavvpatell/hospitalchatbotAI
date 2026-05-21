@@ -7,6 +7,7 @@ export interface Booking {
   id: string;
   patientName: string;
   patientPhone: string;
+  patientEmail?: string;
   service: string;
   doctor: string;
   date: string;
@@ -39,6 +40,7 @@ export interface ChatMessage {
     selectedServiceId?: string;
     patientName?: string;
     patientPhone?: string;
+    patientEmail?: string;
     date?: string;
     time?: string;
     bookingId?: string;
@@ -54,4 +56,6 @@ export interface EmailLog {
   sentAt: string;
   bookingId: string;
   patientName: string;
+  realSmtpSent?: boolean;
+  smtpError?: string;
 }
